@@ -57,7 +57,7 @@ CURL_TMPL = ("curl -s -X GET 'https://{host}/auth/v1/gateways/{uuid}/agent?key={
 
 
 def load_macs(path):
-    """Return the set of MACs (uppercase) from the 'MAC' column of a CSV/XLSX file."""
+    """Return the set of MACs (uppercase) from the 'MAC' or 'MAC EUI (Everynet)' column of a CSV/XLSX file."""
     if Path(path).suffix.lower() in (".xlsx", ".xlsm", ".xls"):
         import openpyxl
         ws = openpyxl.load_workbook(path, read_only=True, data_only=True).worksheets[0]
@@ -69,9 +69,10 @@ def load_macs(path):
             delim = ";" if first.count(";") > first.count(",") else ","
             rows = list(csv.reader(f, delimiter=delim))
     header = [str(c or "").strip().lower() for c in rows[0]]
-    if "mac" not in header:
-        sys.exit(f"error: no 'MAC' column in {path}")
-    idx = header.index("mac")
+    names = ("mac", "mac eui (everynet)")
+    idx = next((header.index(n) for n in names if n in header), None)
+    if idx is None:
+        sys.exit(f"error: no 'MAC' or 'MAC EUI (Everynet)' column in {path}")
     return {str(r[idx]).strip().upper() for r in rows[1:] if len(r) > idx and r[idx]}
 
 
@@ -162,7 +163,7 @@ def main():
     p.add_argument("--infile", "-i", required=True, help="input gateway CSV")
     p.add_argument("--prefix", required=True, help="output file prefix")
     p.add_argument("--status", "-s", help="status page configuration json (e.g. sa.json), copied to outdir (same filename); with --eui the xlsx is added to credentials.service_accounts")
-    p.add_argument("--eui", help="CSV/XLSX file with a MAC column (e.g. GTWs_CE.xlsx); creates <prefix>-<infile>.csv and .xlsx")
+    p.add_argument("--eui", help="CSV/XLSX file with a MAC or 'MAC EUI (Everynet)' column (e.g. GTWs_CE.xlsx); creates <prefix>-<infile>.csv and .xlsx")
     p.add_argument("--no-scp", action="store_true", help="do not scp files to status_destination / migration_destination")
     p.add_argument("--outdir", "-o", default=".", help="output directory (default: .)")
     args = p.parse_args()
