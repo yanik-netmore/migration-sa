@@ -98,3 +98,21 @@ python3 ./prepare-migration.py -c platform-sa-netmore-sa-public-network.json -i 
 ```
 
 Import: **first_batch-sample.csv**
+
+
+# Migration
+
+## Create inventory
+
+```
+python3 files/gen_inventory.py -i test-first_batch-sample.csv --platform sa
+```
+
+## Test and Gather data
+- By default:
+  - #1: checks if EUI exists in RAM
+  - #2: checks if gateway-login.sh (or gwl) works
+  - #3: perform gather to pull MAC, apn, version ...
+```
+ansible-playbook -i hosts/test-first_batch-sample.ini gateways.yaml --tags ram,rat,gather
+```
