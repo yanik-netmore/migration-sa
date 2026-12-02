@@ -3,4 +3,6 @@ files/__pycache__/*
 temp/*
 hosts/*
 *.json
+*.csv
+*.xlsx
 
