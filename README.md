@@ -1,0 +1,100 @@
+- create a service account per NP/SUB beforehand
+
+
+# Usage
+
+```
+python3 ./prepare-migration.py -c platform-sa-netmore-sa-public-network.json -i first_batch-sample.csv --prefix test --eui GTWs_CE.xlsx --status sa.json
+```
+
+- platform-sa-netmore-sa-public-network.json:
+
+```
+{
+  "credentials": {
+    "platform_hostname": "thingparkenterprise.sa.actility.com",
+    "client_id": "sup-netmore-sa-public-network/yanik",
+    "client_secret": "RfNxH01OcxDYcyKySQAMHL9z2k6DPb9W"
+  },
+  "status_destination": {
+	"hostname": "shuttle.home",
+	"user": "ycawidro",
+	"path": "~/dev/migration-sa/"
+  },
+  "settings": {
+    "partner_id": "sup:netmore-sa-public-network"
+  }
+}
+```
+
+- sa.json:
+
+```
+{
+  "credentials": {
+    "platform_hostname": "thingparkenterprise.sa.actility.com",
+    "ics_token": "jyCCYwKUq0L5bbDIGbirSSMDNg_o2daTJmhm-P2FqF8",
+    "ope_said": "ope-actility-tpe-ope/yanik",
+    "ope_sasecret": "agLjR8T82FysFeYcCViZqqTgXiAWUNlr",
+    "service_accounts": [
+    ]
+  }
+}
+
+```
+
+- GTWs_CE.xlsx or GTWs_CE.csv:
+```
+MAC	Model	Sitename	Configuration	Lat	Lon	Operator	ICCID	APN
+a8c2462cd8d70000	[Browan] WAPS-232N_LW	Netmore (FOR001ZS)	LRR	-3.8142139	-38.491588	Allcom (T-5GB)	89555480000077416754	allcom.br
+```
+
+# Output log sample
+
+```
+$ python3 ./prepare-migration.py -c platform-sa-netmore-sa-public-network.json -i first_batch-sample.csv --prefix test --eui GTWs_CE.xlsx --status sa.json
+wrote test-tpe-import.json
+wrote test-tpe-import-gw.csv (5 gateways)
+wrote sa.json
+wrote test-first_batch-sample.csv (5 rows, 0 without EUI)
+wrote test-first_batch-sample.xlsx
+updated sa.json
+running: scp sa.json test-first_batch-sample.xlsx ycawidro@shuttle.home:~/dev/migration-sa/
+sa.json                                                                                        100%  418   137.7KB/s   00:00    
+test-first_batch-sample.xlsx                                                                   100% 5186     1.8MB/s   00:00   
+```
+
+
+# TPE import
+
+test-tpe-import.json and test-tpe-import-gw.csv to be used:
+
+- Check credentials:
+
+```
+python3 gateway-import.py -c test-tpe-import.json --dryrun
+```
+
+- Then execute:
+
+```
+python3 gateway-import.py -c test-tpe-import.json
+```
+
+# ICS pre-commission
+- Use test-ics-precommission.csv for precomissioning on ICS
+- Get the owner-key and change the value in first_batch-sample.csv
+
+```
+./change-owner-key.py -i first_batch-sample.csv -o ABCDEF
+```
+
+# ICS import
+
+Rerun **python3 ./prepare-migration.py -c platform-sa-netmore-sa-public-network.json -i first_batch-sample.csv --prefix test --eui GTWs_CE.xlsx --status sa.json**
+to update the owner key
+```
+python3 ./prepare-migration.py -c platform-sa-netmore-sa-public-network.json -i first_batch-sample.csv --prefix test --eui GTWs_CE.xlsx --status sa.json
+```
+
+Import: **first_batch-sample.csv**

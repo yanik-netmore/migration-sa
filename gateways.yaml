@@ -1,0 +1,245 @@
+---
+# Gateway checks for every EUI in the [gateways] inventory group.
+# Select what to run with tags (default: all):
+#   ram    - check the gateway in Netmore RAM       -> temp/<inventory>-ram-check.{json,csv}
+#   rat    - access test, runs "uptime"             -> temp/<inventory>-access-test.{json,csv}
+#   gather - runs tasks/<vendor>-gather.sh per EUI  -> temp/<inventory>-gather-data.{json,csv}
+#            (vendors without a script: eth0/wwan0/ppp0 IP+MAC and uname -r)
+# Usage: ansible-playbook -i hosts/<inventory>.ini gateways.yaml --tags ram,rat,gather [-l <eui>]
+# rat skips an EUI that the ram check (same run) did not find; gather skips an
+# EUI whose ram check or rat test (same run) did not succeed. Skipped EUIs are
+# recorded as "Skipped". Without the earlier tags in the same run, nothing is skipped.
+# RAM_TOKEN is read from the environment or .env.
+- name: Gateway checks
+  hosts: gateways
+  gather_facts: false
+  become: false
+  vars:
+    gateway_login: /home/ycawidro/dev/gateway-login/app/gateway-login.sh
+    timeout_s: 30
+    result_prefix: "{{ playbook_dir }}/temp/{{ (inventory_file | basename | splitext)[0] }}"
+    # false only when the ram check ran in this play and did not find the EUI
+    ram_ok: "{{ ram_result is not defined or ram_result.found | bool }}"
+    # false only when the rat test ran in this play and did not succeed
+    rat_ok: "{{ access_result is not defined or access_result.status == 'OK' }}"
+    gather_ok: "{{ (ram_ok | bool) and (rat_ok | bool) }}"
+    ansible_become_pass: ""  # inventory value needs ansible_ssh_pass, unused here
+  tasks:
+    # ---------------------------------------------------------------- ram
+    - name: RAM check
+      tags: [ram]
+      block:
+        - name: Query RAM for the gateway EUI
+          ansible.builtin.command:
+            argv:
+              - python3
+              - "{{ playbook_dir }}/files/ram-check.py"
+              - "{{ inventory_hostname }}"
+          delegate_to: localhost
+          register: ram
+          changed_when: false
+          failed_when: ram.rc not in [0, 3]
+
+        - name: Show RAM result
+          ansible.builtin.debug:
+            msg: >-
+              {{ inventory_hostname }}:
+              {{ 'FOUND in RAM' if ram.rc == 0 else 'NOT FOUND in RAM' }}
+
+        - name: Build RAM result record
+          ansible.builtin.set_fact:
+            ram_result:
+              eui: "{{ inventory_hostname }}"
+              found: "{{ ram.rc == 0 }}"
+              response: "{{ (ram.stdout | from_json) if ram.rc == 0 else (ram.stderr | trim) }}"
+
+        - name: Save RAM results to temp/<inventory>-ram-check.json
+          vars:
+            results: "{{ ansible_play_hosts | map('extract', hostvars, 'ram_result') | list }}"
+          ansible.builtin.copy:
+            dest: "{{ result_prefix }}-ram-check.json"
+            content: "{{ results | to_nice_json }}\n"
+            mode: "0600"
+          delegate_to: localhost
+          run_once: true
+
+        - name: Save RAM status to temp/<inventory>-ram-check.csv
+          vars:
+            results: "{{ ansible_play_hosts | map('extract', hostvars, 'ram_result') | list }}"
+          ansible.builtin.copy:
+            dest: "{{ result_prefix }}-ram-check.csv"
+            content: |
+              eui,status
+              {% for r in results %}
+              {{ r.eui }},{{ 'OK' if r.found | bool else 'NotFound' }}
+              {% endfor %}
+            mode: "0600"
+          delegate_to: localhost
+          run_once: true
+
+    # ---------------------------------------------------------------- rat
+    - name: Access test
+      tags: [rat]
+      block:
+        - name: Run uptime through gateway-login.sh
+          # gateway-login reads its token from $HOME/.gwl-config; use a throwaway
+          # HOME with a copy of it whose AUTH_TOKEN is RAM_TOKEN, leaving the real one untouched.
+          ansible.builtin.shell: |
+            set -e
+            tmp=$(mktemp -d)
+            trap 'rm -rf "$tmp"' EXIT
+            grep -v '^AUTH_TOKEN=' "$HOME/.gwl-config" > "$tmp/.gwl-config" || true
+            RAM_TOKEN=$(sed -n 's/^RAM_TOKEN=//p' "{{ playbook_dir }}/.env" | head -1 | tr -d "\"'")
+            [ -n "$RAM_TOKEN" ] || { echo "RAM_TOKEN not set in .env"; exit 2; }
+            printf 'AUTH_TOKEN="%s"\n' "$RAM_TOKEN" >> "$tmp/.gwl-config"
+            chmod 600 "$tmp/.gwl-config"
+            HOME="$tmp" timeout {{ timeout_s }} "{{ gateway_login }}" "{{ inventory_hostname }}" uptime
+          args:
+            executable: /bin/bash
+          delegate_to: localhost
+          register: access
+          changed_when: false
+          failed_when: false
+          when: ram_ok | bool
+
+        - name: Record skipped access test
+          ansible.builtin.set_fact:
+            access_result:
+              eui: "{{ inventory_hostname }}"
+              status: Skipped
+              rc: ""
+              detail: not found in RAM
+          when: not (ram_ok | bool)
+
+        - name: Build access result record
+          vars:
+            last_line: "{{ ((access.stderr_lines + access.stdout_lines) | select | list | last | default('') | trim) }}"
+          ansible.builtin.set_fact:
+            access_result:
+              eui: "{{ inventory_hostname }}"
+              status: "{{ 'OK' if access.rc == 0 else 'Timeout' if access.rc == 124 else 'Failed' }}"
+              rc: "{{ access.rc }}"
+              detail: "{{ last_line }}"
+          when: ram_ok | bool
+
+        - name: Show access result
+          ansible.builtin.debug:
+            msg: >-
+              {{ inventory_hostname }}:
+              {{ 'OK - ' ~ (access.stdout_lines | last | default('') | trim) if access.rc == 0
+                 else ('TIMEOUT after ' ~ timeout_s ~ 's') if access.rc == 124
+                 else ('FAILED (rc=' ~ access.rc ~ ') ' ~ access_result.detail) }}
+          when: ram_ok | bool
+
+        - name: Save access results to temp/<inventory>-access-test.json
+          vars:
+            results: "{{ ansible_play_hosts | map('extract', hostvars, 'access_result') | list }}"
+          ansible.builtin.copy:
+            dest: "{{ result_prefix }}-access-test.json"
+            content: "{{ results | to_nice_json }}\n"
+            mode: "0600"
+          delegate_to: localhost
+          run_once: true
+
+        - name: Save access results to temp/<inventory>-access-test.csv
+          vars:
+            results: "{{ ansible_play_hosts | map('extract', hostvars, 'access_result') | list }}"
+          ansible.builtin.copy:
+            dest: "{{ result_prefix }}-access-test.csv"
+            content: |
+              eui,rc,status,detail
+              {% for r in results %}
+              {{ r.eui }},{{ r.rc }},{{ r.status }},"{{ r.detail | replace('"', '""') }}"
+              {% endfor %}
+            mode: "0600"
+          delegate_to: localhost
+          run_once: true
+
+    # ------------------------------------------------------------- gather
+    - name: Gather gateway data
+      tags: [gather]
+      block:
+        - name: Collect data from the gateway
+          ansible.builtin.command:
+            argv:
+              - python3
+              - "{{ playbook_dir }}/files/gather-data.py"
+              - "{{ inventory_hostname }}"
+              - --timeout
+              - "{{ timeout_s }}"
+          delegate_to: localhost
+          register: gather
+          changed_when: false
+          when: gather_ok | bool
+
+        - name: Store gather result record
+          ansible.builtin.set_fact:
+            gather_result: "{{ gather.stdout | from_json }}"
+          when: gather_ok | bool
+
+        - name: Record skipped gather
+          ansible.builtin.set_fact:
+            gather_result:
+              eui: "{{ inventory_hostname }}"
+              vendor: unknown
+              rc: ""
+              status: Skipped
+              eui_reported: ""
+              serial: ""
+              mac: ""
+              firmware: ""
+              model: ""
+              apn: ""
+              uptime: ""
+              rat_version: ""
+              kernel: ""
+              eth0_ip: ""
+              eth0_mac: ""
+              wwan0_ip: ""
+              wwan0_mac: ""
+              ppp0_ip: ""
+              ppp0_mac: ""
+              detail: "{{ 'not found in RAM' if not (ram_ok | bool) else 'access test did not succeed' }}"
+          when: not (gather_ok | bool)
+
+        - name: Show gather result
+          ansible.builtin.debug:
+            msg: >-
+              {{ inventory_hostname }}: {{ gather_result.status }}
+              {% if gather_result.status == 'OK' %}
+              kernel={{ gather_result.kernel }}
+              eth0={{ gather_result.eth0_ip }}/{{ gather_result.eth0_mac }}
+              wwan0={{ gather_result.wwan0_ip }}/{{ gather_result.wwan0_mac }}
+              ppp0={{ gather_result.ppp0_ip }}/{{ gather_result.ppp0_mac }}
+              {% if gather_result.serial %}
+              model={{ gather_result.model }} serial={{ gather_result.serial }} mac={{ gather_result.mac }}
+              firmware={{ gather_result.firmware }} apn={{ gather_result.apn }}
+              uptime={{ gather_result.uptime }} rat={{ gather_result.rat_version }}
+              {% endif %}
+              {% else %}
+              {{ gather_result.detail }}
+              {% endif %}
+
+        - name: Save gather results to temp/<inventory>-gather-data.json
+          vars:
+            results: "{{ ansible_play_hosts | map('extract', hostvars, 'gather_result') | list }}"
+          ansible.builtin.copy:
+            dest: "{{ result_prefix }}-gather-data.json"
+            content: "{{ results | to_nice_json }}\n"
+            mode: "0600"
+          delegate_to: localhost
+          run_once: true
+
+        - name: Save gather results to temp/<inventory>-gather-data.csv
+          vars:
+            results: "{{ ansible_play_hosts | map('extract', hostvars, 'gather_result') | list }}"
+          ansible.builtin.copy:
+            dest: "{{ result_prefix }}-gather-data.csv"
+            content: |
+              eui,vendor,rc,status,eui_reported,serial,mac,firmware,model,apn,uptime,rat_version,kernel,eth0_ip,eth0_mac,wwan0_ip,wwan0_mac,ppp0_ip,ppp0_mac,detail
+              {% for r in results %}
+              {{ r.eui }},{{ r.vendor }},{{ r.rc }},{{ r.status }},{{ r.eui_reported }},{{ r.serial }},{{ r.mac }},{{ r.firmware }},{{ r.model }},{{ r.apn }},{{ r.uptime }},{{ r.rat_version }},{{ r.kernel }},{{ r.eth0_ip }},{{ r.eth0_mac }},{{ r.wwan0_ip }},{{ r.wwan0_mac }},{{ r.ppp0_ip }},{{ r.ppp0_mac }},"{{ r.detail | replace('"', '""') }}"
+              {% endfor %}
+            mode: "0600"
+          delegate_to: localhost
+          run_once: true
