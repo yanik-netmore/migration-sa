@@ -5,4 +5,7 @@ hosts/*
 *.json
 *.csv
 *.xlsx
+.~lock.*
+__pycache__/*
+
 
