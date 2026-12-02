@@ -1,0 +1,105 @@
+---
+# Migrate each gateway of the [gateways] inventory group: log in with
+# gateway-login.sh and run the ICS agent install command as root.
+#
+#   ansible-playbook -i hosts/<inventory>.ini migration.yaml               # dry run: only shows the commands
+#   ansible-playbook -i hosts/<inventory>.ini migration.yaml -e migrate=true  # really run them
+#
+# The command is built from the host vars lrr_uuid and owner_key (columns
+# LRR-UUID / Owner-Key of the CSV given to gen_inventory.py); a host without
+# them is reported as Failed. Results: temp/<inventory>-migration.{json,csv}
+- name: Migration
+  hosts: gateways
+  gather_facts: false
+  become: false
+  vars:
+    migrate: false
+    migrate_timeout: 120
+    ics_base_url: https://ics.thingpark.com
+    result_prefix: "{{ playbook_dir }}/temp/{{ (inventory_file | basename | splitext)[0] }}"
+    mig_ready: "{{ (lrr_uuid | default('') | string | length > 0) and (owner_key | default('') | string | length > 0) }}"
+    mig_mode: "{{ 'migrate' if migrate | bool else 'dry-run' }}"
+    ansible_become_pass: ""  # inventory value needs ansible_ssh_pass, unused here
+  tasks:
+    - name: Build the command
+      ansible.builtin.set_fact:
+        mig_cmd: >-
+          curl -s -X GET '{{ ics_base_url }}/auth/v1/gateways/{{ lrr_uuid }}/agent?key={{ owner_key }}'
+          -o /tmp/agent && sh /tmp/agent
+      when: mig_ready | bool
+
+    - name: Show what will be run
+      ansible.builtin.debug:
+        msg: >-
+          [{{ mig_mode | upper }}] {{ inventory_hostname }}:
+          {% if mig_ready | bool %}
+          gateway-login.sh {{ inventory_hostname }}  =>  sudo: {{ mig_cmd }}
+          {% else %}
+          cannot build the command, lrr_uuid / owner_key missing in the inventory
+          {% endif %}
+
+    - name: Run the command on the gateway
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ playbook_dir }}/files/gateway-run.py"
+          - "{{ inventory_hostname }}"
+          - --timeout
+          - "{{ migrate_timeout }}"
+      environment:
+        MIGRATION_CMD: "{{ mig_cmd }}"
+        MIGRATION_REDACT: "{{ owner_key | default('') | string }}"
+      delegate_to: localhost
+      register: run
+      changed_when: false
+      failed_when: run.rc != 0
+      no_log: true  # the command line contains the owner key
+      when: (migrate | bool) and (mig_ready | bool)
+
+    - name: Build result record
+      vars:
+        res: "{{ run.stdout | from_json if run.stdout is defined else {} }}"
+      ansible.builtin.set_fact:
+        mig_result:
+          eui: "{{ inventory_hostname }}"
+          mode: "{{ mig_mode }}"
+          rc: "{{ res.rc | default('') }}"
+          status: >-
+            {{ 'Failed' if not (mig_ready | bool)
+               else (res.status if migrate | bool else 'NotRun') }}
+          detail: >-
+            {{ 'lrr_uuid / owner_key missing in the inventory' if not (mig_ready | bool)
+               else (res.detail | default('') if migrate | bool else 'dry run') }}
+          output: "{{ res.output | default('') }}"
+
+    - name: Show result
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: {{ mig_result.status }}
+          {{ mig_result.detail }}
+          {{ mig_result.output }}
+      when: migrate | bool
+
+    - name: Save results to temp/<inventory>-migration.json
+      vars:
+        results: "{{ ansible_play_hosts | map('extract', hostvars, 'mig_result') | list }}"
+      ansible.builtin.copy:
+        dest: "{{ result_prefix }}-migration.json"
+        content: "{{ results | to_nice_json }}\n"
+        mode: "0600"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Save results to temp/<inventory>-migration.csv
+      vars:
+        results: "{{ ansible_play_hosts | map('extract', hostvars, 'mig_result') | list }}"
+      ansible.builtin.copy:
+        dest: "{{ result_prefix }}-migration.csv"
+        content: |
+          eui,mode,rc,status,detail
+          {% for r in results %}
+          {{ r.eui }},{{ r.mode }},{{ r.rc }},{{ r.status }},"{{ r.detail | replace('"', '""') }}"
+          {% endfor %}
+        mode: "0600"
+      delegate_to: localhost
+      run_once: true
