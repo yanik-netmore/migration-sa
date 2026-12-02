@@ -121,3 +121,15 @@ python3 files/gen_inventory.py -i test-first_batch-sample.csv --platform sa
 ```
 ansible-playbook -i hosts/test-first_batch-sample.ini gateways.yaml --tags ram,rat,gather
 ```
+
+## Migration Dryrun
+
+```
+ansible-playbook -i hosts/test-first_batch-sample.ini migration.yaml
+```
+
+## Real Migration
+
+```
+ansible-playbook -i hosts/test-first_batch-sample.ini migration.yaml -e migrate=true
+```

@@ -59,10 +59,9 @@ def load_csv(path, default_group):
                 continue
             groups = [g for g in row.get("group", "").split(";") if g] or [default_group]
             extra = parse_vars(row.get("vars"))
-            # Unrecognised columns become host vars; empty values and unfilled
-            # "PREENCHER_*" placeholders are skipped.
+            # Unrecognised columns become host vars; empty values are skipped.
             for k, v in row.items():
-                if k and k not in KNOWN | SKIP_COLS and v and not v.startswith("PREENCHER"):
+                if k and k not in KNOWN | SKIP_COLS and v:
                     extra[k.replace("-", "_")] = v
             name, hv = host_entry(name, row.get("ip"), row.get("user"),
                                   row.get("port"), extra)

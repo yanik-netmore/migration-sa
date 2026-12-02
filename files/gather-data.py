@@ -120,24 +120,19 @@ def fetch_password(eui, token):
     return cred.get("secret", "") if cred.get("authenticationMethod") == "password" else ""
 
 
-def run_script(home, eui, script_path, timeout, password=""):
-    with open(script_path, encoding="utf-8") as fh:
-        body = fh.read()
-    # The markers are built with printf so that a pty echoing the script back
-    # cannot be mistaken for real output.
-    payload = f"printf '@@%s@@\\n' GATHER_START\n{body}\nprintf '@@%s@@\\n' GATHER_END\n"
+def run_as_root(home, eui, body, timeout, password="", errexit=True):
+    """Pipe `body` into `sudo bash -s` on the gateway; returns (rc, stdout, stderr)."""
     # The sudo password goes over stdin (never argv), followed by the script.
     # The prompt is set to a word because empty args are lost in the remote shell.
     # Some gateways also feed that first line to the root shell ("command not
     # found"), so it must be inert: reject passwords with shell metacharacters.
     # `set -e` is inside the payload (not `bash -e`) so that stray line is not fatal.
     sudo = ["sudo", "-S", "-p", "P:"] if password else ["sudo", "-n"]
+    payload = ("set -e\n" if errexit else "") + body
     if password:
         if not re.fullmatch(r"[A-Za-z0-9._@%+=:,/-]+", password):
             return 1, "", "gateway password has shell metacharacters, refusing to send it to sudo"
-        payload = password + "\nset -e\n" + payload
-    else:
-        payload = "set -e\n" + payload
+        payload = password + "\n" + payload
     try:
         p = subprocess.run([GATEWAY_LOGIN, eui] + sudo + ["bash", "-s"],
                            env=dict(os.environ, HOME=home), input=payload,
@@ -148,6 +143,15 @@ def run_script(home, eui, script_path, timeout, password=""):
     if password:
         out, err = out.replace(password, "<password>"), err.replace(password, "<password>")
     return p.returncode, out, err
+
+
+def run_script(home, eui, script_path, timeout, password=""):
+    with open(script_path, encoding="utf-8") as fh:
+        body = fh.read()
+    # The markers are built with printf so that a pty echoing the script back
+    # cannot be mistaken for real output.
+    body = f"printf '@@%s@@\\n' GATHER_START\n{body}\nprintf '@@%s@@\\n' GATHER_END\n"
+    return run_as_root(home, eui, body, timeout, password)
 
 
 def run_on_gateway(home, eui, command, timeout):
