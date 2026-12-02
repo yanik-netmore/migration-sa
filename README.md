@@ -91,8 +91,13 @@ python3 gateway-import.py -c test-tpe-import.json
 
 # ICS import
 
-Rerun **python3 ./prepare-migration.py -c platform-sa-netmore-sa-public-network.json -i first_batch-sample.csv --prefix test --eui GTWs_CE.xlsx --status sa.json**
-to update the owner key
+Rerun to update the owner key in the batch files
+
+```
+python3 ./prepare-migration.py -c platform-sa-netmore-sa-public-network.json -i first_batch-sample.csv --prefix test --eui GTWs_CE.xlsx --status sa.json
+```
+
+then
 ```
 python3 ./prepare-migration.py -c platform-sa-netmore-sa-public-network.json -i first_batch-sample.csv --prefix test --eui GTWs_CE.xlsx --status sa.json
 ```
