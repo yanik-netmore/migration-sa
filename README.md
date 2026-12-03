@@ -104,13 +104,71 @@ python3 ./prepare-migration.py -c platform-sa-netmore-sa-public-network.json -i 
 
 Import: **first_batch-sample.csv**
 
+# RAT Issue
+- Tektelic
+```
+curl -s https://docs.netmoregroup.com/downloads/rat/netmore-rat-installer.sh -o /tmp/nrat.sh && sh /tmp/nrat.sh
+tail -f /var/volatile/log/rat-watch.log
+grep enabled /opt/rat/etc/configuration.sh
+sed -i 's/ssh_enabled="no"/ssh_enabled="yes"/g' /opt/rat/etc/configuration.sh && /etc/init.d/rat-monitor restart
+sed -i 's/ssh_enabled="no"/ssh_enabled="yes"/g;s/openvpn_enabled="no"/openvpn_enabled="yes"/g' /opt/rat/etc/configuration.sh && grep enabled /opt/rat/etc/configuration.sh && /etc/init.d/rat-monitor restart
+sed -i 's/ssh_enabled="no"/ssh_enabled="yes"/g;s/openvpn_enabled="no"/openvpn_enabled="yes"/g' /opt/rat/etc/configuration.sh && grep enabled /opt/rat/etc/configuration.sh && /etc/init.d/rat-monitor stop
+/etc/init.d/rat-monitor restart
+/etc/init.d/rat-monitor stop
+```
+
+- Kerlink
+```
+curl -s https://docs.netmoregroup.com/downloads/rat/netmore-rat-installer.sh -o /tmp/nrat.sh && sh /tmp/nrat.sh
+grep enabled /user/rat/etc/configuration.sh
+sed -i 's/ssh_enabled="no"/ssh_enabled="yes"/g' /user/rat/etc/configuration.sh && grep enabled /user/rat/etc/configuration.sh && /etc/init.d/rat-monitor restart
+sed -i 's/ssh_enabled="no"/ssh_enabled="yes"/g' /user/rat/etc/configuration.sh && grep enabled /user/rat/etc/configuration.sh && /etc/init.d/rat-monitor stop
+tail -f /var/log/rat-watch.log
+/etc/init.d/rat-monitor restart
+```
+- Cloudcell
+```
+curl -s https://docs.netmoregroup.com/downloads/rat/netmore-rat-installer.sh -o /tmp/nrat.sh && sh /tmp/nrat.sh
+grep enabled /app/rat/etc/configuration.sh
+sed -i 's/ssh_enabled="no"/ssh_enabled="yes"/g' /user/rat/etc/configuration.sh && grep enabled /app/rat/etc/configuration.sh && sv restart rat
+sed -i 's/ssh_enabled="no"/ssh_enabled="yes"/g' /user/rat/etc/configuration.sh && grep enabled /app/rat/etc/configuration.sh && sv stop rat
+tail -f /var/log/rat-watch.log
+sv restart rat
+```
+
+# Execution time samples
+- 7 Connected cloudcell
+  - 1m32.655s for gateways.yaml --tags ram,rat,gather
 
 # Migration
+
+## Transform from Everynet XLSX to ICS template import
+
+```
+$ ./everynet-input-to-ics-template.py -i file.xlsx
+wrote file.ics.csv (7 gateways)
+```
+
+## Prepare
+
+```
+$ python3 ./prepare-migration.py -c platform-sa-netmore-sa-public-network.json -i file.ics.csv --prefix cloudcell-2026-12-04 --eui file.xlsx --status sa.json
+wrote cloudcell-2026-12-04-tpe-import.json
+wrote cloudcell-2026-12-04-tpe-import-gw.csv (7 gateways)
+wrote cloudcell-2026-12-04-ics-precommission.csv
+wrote sa.json
+wrote cloudcell-2026-12-04-file.ics.csv (7 rows, 0 without EUI)
+wrote cloudcell-2026-12-04-file.ics.xlsx
+updated sa.json
+...
+```
 
 ## Create inventory
 
 ```
 python3 files/gen_inventory.py -i test-first_batch-sample.csv --platform sa
+$ python3 files/gen_inventory.py -i cloudcell-2026-12-04-file.ics.csv --platform sa
+Wrote 7 hosts to PWD/cloudcell-2026-12-04-file.ics.ini
 ```
 
 ## Test and Gather data
@@ -165,6 +223,7 @@ sv start lora
 
 ```
 curl -k https://ks5.kawi.fr/sa/cloudgw/bs.sh -o /tmp/bs.sh && sh /tmp/bs.sh
+sv restart lora
 ```
 
 tail -f /var/log/station.log  | grep -v -e NMEA -e TIMEGPS -e GGA -e garbage -e 'SYNC: ustime' -e 'UBX cksum' -e 'nmea_gga:'
