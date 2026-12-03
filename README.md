@@ -133,3 +133,13 @@ ansible-playbook -i hosts/test-first_batch-sample.ini migration.yaml
 ```
 ansible-playbook -i hosts/test-first_batch-sample.ini migration.yaml -e migrate=true
 ```
+
+
+## TEST
+
+### First batch
+
+```
+python3 files/gen_inventory.py -i test2-netmore-sa-public-network-SA-Migration_Netmore_SA.csv --platform sa
+ansible-playbook -i hosts/test2-netmore-sa-public-network-SA-Migration_Netmore_SA.ini gateways.yaml --tags ram,rat,gather
+```

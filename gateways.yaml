@@ -16,7 +16,7 @@
   become: false
   vars:
     gateway_login: /home/ycawidro/dev/gateway-login/app/gateway-login.sh
-    timeout_s: 30
+    timeout_s: 60
     result_prefix: "{{ playbook_dir }}/temp/{{ (inventory_file | basename | splitext)[0] }}"
     # false only when the ram check ran in this play and did not find the EUI
     ram_ok: "{{ ram_result is not defined or ram_result.found | bool }}"
@@ -87,13 +87,14 @@
           ansible.builtin.shell: |
             set -e
             tmp=$(mktemp -d)
-            trap 'rm -rf "$tmp"' EXIT
+            trap 'rm -rf "$tmp" "/tmp/gwl-identity-gwl-$$.key"' EXIT
             grep -v '^AUTH_TOKEN=' "$HOME/.gwl-config" > "$tmp/.gwl-config" || true
             RAM_TOKEN=$(sed -n 's/^RAM_TOKEN=//p' "{{ playbook_dir }}/.env" | head -1 | tr -d "\"'")
             [ -n "$RAM_TOKEN" ] || { echo "RAM_TOKEN not set in .env"; exit 2; }
             printf 'AUTH_TOKEN="%s"\n' "$RAM_TOKEN" >> "$tmp/.gwl-config"
             chmod 600 "$tmp/.gwl-config"
-            HOME="$tmp" timeout {{ timeout_s }} "{{ gateway_login }}" "{{ inventory_hostname }}" uptime
+            # gateway-login stores the ssh key in /tmp/gwl-identity-$USER.key: use a unique USER so parallel forks do not overwrite it
+            HOME="$tmp" USER="gwl-$$" timeout {{ timeout_s }} "{{ gateway_login }}" "{{ inventory_hostname }}" uptime
           args:
             executable: /bin/bash
           delegate_to: localhost

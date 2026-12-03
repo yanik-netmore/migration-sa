@@ -135,14 +135,24 @@ def run_as_root(home, eui, body, timeout, password="", errexit=True):
         payload = password + "\n" + payload
     try:
         p = subprocess.run([GATEWAY_LOGIN, eui] + sudo + ["bash", "-s"],
-                           env=dict(os.environ, HOME=home), input=payload,
+                           env=dict(os.environ, HOME=home, USER=f"gwl-{os.getpid()}"), input=payload,
                            capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
+        drop_key_file()
         return 124, "", f"timeout after {timeout}s"
+    drop_key_file()
     out, err = p.stdout, p.stderr
     if password:
         out, err = out.replace(password, "<password>"), err.replace(password, "<password>")
     return p.returncode, out, err
+
+
+def drop_key_file():
+    # gateway-login leaves its ssh key in /tmp/gwl-identity-$USER.key
+    try:
+        os.remove(f"/tmp/gwl-identity-gwl-{os.getpid()}.key")
+    except OSError:
+        pass
 
 
 def run_script(home, eui, script_path, timeout, password=""):
@@ -155,13 +165,15 @@ def run_script(home, eui, script_path, timeout, password=""):
 
 
 def run_on_gateway(home, eui, command, timeout):
-    env = dict(os.environ, HOME=home)
+    env = dict(os.environ, HOME=home, USER=f"gwl-{os.getpid()}")
     try:
         p = subprocess.run([GATEWAY_LOGIN, eui] + command.split(), env=env,
                            stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
+        drop_key_file()
         return 124, "", f"timeout after {timeout}s"
+    drop_key_file()
     return p.returncode, p.stdout, p.stderr
 
 

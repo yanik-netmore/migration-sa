@@ -33,8 +33,9 @@ GW_HEADER = ["uuid", "model", "name", "lat", "lon", "altitude", "rfregion"]
 COL = {"uuid": 1, "model": 5, "name": 6, "rfregion": 22, "lat": 25, "lon": 26, "altitude": 27}
 
 
-def convert(infile, outfile):
+def convert(infile, outfile, coords=None):
     n = 0
+    coords = coords or {}
     with open(infile, newline="", encoding="utf-8-sig") as fin, \
             open(outfile, "w", newline="", encoding="utf-8") as fout:
         w = csv.writer(fout, lineterminator="\n")
@@ -45,7 +46,12 @@ def convert(infile, outfile):
             if row[0].strip() != "CREATE_BS":
                 continue
             get = lambda k: row[COL[k]].strip() if len(row) > COL[k] else ""
-            w.writerow([get(k) for k in GW_HEADER])
+            rec = {k: get(k) for k in GW_HEADER}
+            extra = coords.get(rec["uuid"].upper(), {})
+            for k in ("lat", "lon", "rfregion"):
+                rec[k] = rec[k] or extra.get(k, "")
+            rec["altitude"] = rec["altitude"] or extra.get("altitude", "") or "0"
+            w.writerow([rec[k] for k in GW_HEADER])
             n += 1
     return n
 
@@ -56,8 +62,7 @@ CURL_TMPL = ("curl -s -X GET 'https://{host}/auth/v1/gateways/{uuid}/agent?key={
              "-o /tmp/agent && sh /tmp/agent")
 
 
-def load_macs(path):
-    """Return the set of MACs (uppercase) from the 'MAC' or 'MAC EUI (Everynet)' column of a CSV/XLSX file."""
+def read_table(path):
     if Path(path).suffix.lower() in (".xlsx", ".xlsm", ".xls"):
         import openpyxl
         ws = openpyxl.load_workbook(path, read_only=True, data_only=True).worksheets[0]
@@ -68,12 +73,42 @@ def load_macs(path):
             f.seek(0)
             delim = ";" if first.count(";") > first.count(",") else ","
             rows = list(csv.reader(f, delimiter=delim))
-    header = [str(c or "").strip().lower() for c in rows[0]]
-    names = ("mac", "mac eui (everynet)")
-    idx = next((header.index(n) for n in names if n in header), None)
-    if idx is None:
+    return [str(c or "").strip().lower() for c in rows[0]], rows[1:]
+
+
+def load_macs(path):
+    """Return {key (uppercase): (MAC, GTW EUI)}; MAC is the 'MAC' / 'MAC EUI (Everynet)' value of the row,
+    key is that MAC, the row's 'GTW EUI' or its 'LRR-UUID'."""
+    header, rows = read_table(path)
+    mac_i = next((header.index(n) for n in ("mac", "mac eui (everynet)") if n in header), None)
+    if mac_i is None:
         sys.exit(f"error: no 'MAC' or 'MAC EUI (Everynet)' column in {path}")
-    return {str(r[idx]).strip().upper() for r in rows[1:] if len(r) > idx and r[idx]}
+    gtw_i = header.index("gtw eui") if "gtw eui" in header else None
+    uuid_i = header.index("lrr-uuid") if "lrr-uuid" in header else None
+    cell = lambda r, i: "" if i is None or len(r) <= i or r[i] is None else str(r[i]).strip().upper()
+    out = {}
+    for r in rows:
+        mac, gtw = cell(r, mac_i), cell(r, gtw_i)
+        if not mac and not gtw:
+            continue
+        for k in (mac, gtw, cell(r, uuid_i)):
+            if k:
+                out[k] = (mac, gtw)
+    return out
+
+
+def load_coords(path):
+    """Return {LRR-UUID (uppercase): {lat, lon, altitude, rfregion}} from the 'LRR-UUID', 'Lat', 'Lon',
+    'Altitude'/'Alt' and 'RF-Region-ID' columns."""
+    header, rows = read_table(path)
+    if "lrr-uuid" not in header:
+        return {}
+    cols = {"lat": ("lat",), "lon": ("lon",), "altitude": ("altitude", "alt"), "rfregion": ("rf-region-id",)}
+    idx = {k: next((header.index(n) for n in names if n in header), None) for k, names in cols.items()}
+    iu = header.index("lrr-uuid")
+    cell = lambda r, i: "" if i is None or len(r) <= i or r[i] is None else str(r[i]).strip()
+    return {str(r[iu]).strip().upper(): {k: cell(r, i) for k, i in idx.items()}
+            for r in rows if len(r) > iu and r[iu]}
 
 
 def build_agent_csv(infile, outfile, macs):
@@ -87,7 +122,9 @@ def build_agent_csv(infile, outfile, macs):
                 continue
             uuid, key = row[COL["uuid"]].strip(), row[2].strip()
             m = re.search(r"EUI\s+([0-9A-Fa-f]{16})", row[3] if len(row) > 3 else "")
-            eui = m.group(1).upper() if m and m.group(1).upper() in macs else ""
+            mac, gtw = macs.get(uuid.upper()) or (macs.get(m.group(1).upper(), ("", "")) if m else ("", ""))
+            # 0016C0- (Everynet) gateways use the MAC, all others the GTW EUI (MAC when it is empty)
+            eui = mac if uuid.upper().startswith("0016C0-") else gtw or mac
             if not eui:
                 missing += 1
                 print(f"warning: no EUI match in --eui file for {row[COL['name']].strip() or uuid}",
@@ -154,7 +191,9 @@ def write_precommission(infile, outfile):
             open(outfile, "w", encoding="utf-8") as fout:
         for row in csv.reader(fin, delimiter=";"):
             if len(row) > COL["uuid"] and row[0].strip() == "CREATE_BS":
-                fout.write(row[COL["uuid"]].strip().upper() + "\n")
+                uuid = row[COL["uuid"]].strip().upper()
+                if not uuid.startswith("0016C0"):
+                    fout.write(uuid + "\n")
 
 
 def main():
@@ -163,7 +202,7 @@ def main():
     p.add_argument("--infile", "-i", required=True, help="input gateway CSV")
     p.add_argument("--prefix", required=True, help="output file prefix")
     p.add_argument("--status", "-s", help="status page configuration json (e.g. sa.json), copied to outdir (same filename); with --eui the xlsx is added to credentials.service_accounts")
-    p.add_argument("--eui", help="CSV/XLSX file with a MAC or 'MAC EUI (Everynet)' column (e.g. GTWs_CE.xlsx); creates <prefix>-<infile>.csv and .xlsx")
+    p.add_argument("--eui", help="CSV/XLSX file with a MAC or 'MAC EUI (Everynet)' column, optionally 'GTW EUI' and 'LRR-UUID' (e.g. GTWs_CE.xlsx); creates <prefix>-<infile>.csv and .xlsx; its Lat/Lon/Altitude/RF-Region-ID (matched on LRR-UUID) fill empty values in the tpe-import-gw csv; altitude defaults to 0")
     p.add_argument("--no-scp", action="store_true", help="do not scp files to status_destination / migration_destination")
     p.add_argument("--outdir", "-o", default=".", help="output directory (default: .)")
     args = p.parse_args()
@@ -189,7 +228,9 @@ def main():
         "settings": {"csv_file": csv_base, "partner_id": partner_id},
     }
     json_out.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
-    n = convert(args.infile, csv_out)
+    if args.eui and not Path(args.eui).is_file():
+        sys.exit(f"error: eui file not found: {args.eui}")
+    n = convert(args.infile, csv_out, load_coords(args.eui) if args.eui else None)
     precom_out = outdir / f"{args.prefix}-ics-precommission.csv"
     write_precommission(args.infile, precom_out)
     print(f"wrote {json_out}\nwrote {csv_out} ({n} gateways)\nwrote {precom_out}")
