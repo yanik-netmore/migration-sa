@@ -29,7 +29,7 @@ SUSPEND, NO_KEY_SYNC, CONFIG_ONLY, IGNORE_FW, TP_PROVISIONING = "TRUE", "FALSE",
 # column positions in the BS importation CSV
 IDX = {"uuid": 1, "key": 2, "info": 3, "model": 5, "name": 6, "platform": 7, "operator": 8,
        "partner": 9, "conf": 10, "commit": 11, "suspend": 12, "nokey": 13, "cfgonly": 14,
-       "ignorefw": 15, "tp": 21, "rfregion": 22, "lat": 25, "lon": 26, "altitude": 27}
+       "ignorefw": 15, "tp": 21}
 
 
 def read_rows(path):
@@ -40,14 +40,6 @@ def read_rows(path):
         sys.exit(f"error: {path} is empty")
     header = [str(c or "").strip().lower() for c in rows[0]]
     return header, rows[1:]
-
-
-def number(value):
-    try:
-        float(value)
-    except ValueError:
-        return ""
-    return value
 
 
 def convert(infile, outfile):
@@ -89,11 +81,6 @@ def convert(infile, outfile):
             out[IDX["cfgonly"]] = CONFIG_ONLY
             out[IDX["ignorefw"]] = IGNORE_FW
             out[IDX["tp"]] = TP_PROVISIONING
-            out[IDX["rfregion"]] = get(row, "rf-region-id")
-            # non-numeric placeholders (e.g. "GPS") mean no fixed position
-            out[IDX["lat"]] = number(get(row, "lat"))
-            out[IDX["lon"]] = number(get(row, "lon"))
-            out[IDX["altitude"]] = get(row, "altitude", get(row, "alt", "0"))
             w.writerow(out)
             n += 1
     return n
