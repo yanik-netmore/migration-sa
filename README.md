@@ -130,10 +130,44 @@ ansible-playbook -i hosts/test-first_batch-sample.ini migration.yaml
 
 ## Real Migration
 
+### LRR
 ```
 ansible-playbook -i hosts/test-first_batch-sample.ini migration.yaml -e migrate=true
 ```
 
+### Cloudcell
+
+bs.sh
+```
+#!/bin/bash
+FILESHOST="https://ks5.kawi.fr/sa/cloudgw"
+sv stop lora
+mount -o rw,remount /
+mv /app/lora/ranproxy /app/lora/ranproxy_backup
+mv /app/lora/run /app/lora/run_backup
+
+sv stop ranmon
+touch /etc/runit/service/ranmon/down
+sv stop ranmon
+
+wget $FILESHOST/station -O /app/lora/station
+wget $FILESHOST/cloudcell_lora_run  -O /app/lora/run
+chmod 755 /app/lora/station
+chmod 755 /app/lora/run
+mkdir -p /configs/station
+curl $FILESHOST/cups.trust > /configs/station/cups.trust
+curl $FILESHOST/cups.uri > /configs/station/cups.uri
+curl $FILESHOST/station.conf > /configs/station/station.conf
+rm -vf /var/log/mobile/log* /var/log/vpn/log*
+sv start lora
+```
+0016C0-B0FD0BFFFE700378
+
+```
+curl -k https://ks5.kawi.fr/sa/cloudgw/bs.sh -o /tmp/bs.sh && sh /tmp/bs.sh
+```
+
+tail -f /var/log/station.log  | grep -v -e NMEA -e TIMEGPS -e GGA -e garbage -e 'SYNC: ustime' -e 'UBX cksum' -e 'nmea_gga:'
 
 ## TEST
 

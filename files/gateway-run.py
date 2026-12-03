@@ -91,7 +91,8 @@ def main():
 
         # Markers are built with printf so a pty echoing the script back is not
         # mistaken for output; the command's own rc is reported explicitly.
-        body = (f"printf '@@%s@@\\n' MIG_START\n{cmd}\nrc=$?\n"
+        # The command may be a multi-line script: run it in a subshell that stops at the first failure.
+        body = (f"printf '@@%s@@\\n' MIG_START\n(\nset -e\n{cmd}\n)\nrc=$?\n"
                 "printf '@@%s@@ %s\\n' MIG_RC \"$rc\"\n")
         rc, out, err = gd.run_as_root(home, a.eui, body, a.timeout, password, errexit=False)
         output, cmd_rc = parse(out)

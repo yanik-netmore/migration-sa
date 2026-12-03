@@ -7,25 +7,28 @@
 #
 # The command is built from the host vars lrr_uuid and owner_key (columns
 # LRR-UUID / Owner-Key of the CSV given to gen_inventory.py); a host without
-# them is reported as Failed. Results: temp/<inventory>-migration.{json,csv}
+# them is reported as Failed. EUIs starting with B0FD0B (CloudCell) use the
+# tasks/do-cloudcell.sh script (cloudgw_script) instead and need neither var. Results: temp/<inventory>-migration.{json,csv}
 - name: Migration
   hosts: gateways
   gather_facts: false
   become: false
   vars:
     migrate: false
-    migrate_timeout: 120
+    migrate_timeout: 180
     ics_base_url: https://ics.thingpark.com
     result_prefix: "{{ playbook_dir }}/temp/{{ (inventory_file | basename | splitext)[0] }}"
-    mig_ready: "{{ (lrr_uuid | default('') | string | length > 0) and (owner_key | default('') | string | length > 0) }}"
+    cloudgw_script: "{{ playbook_dir }}/tasks/do-cloudcell.sh"
+    mig_cloudgw: "{{ inventory_hostname | upper is match('B0FD0B') }}"
+    mig_ready: "{{ (mig_cloudgw | bool) or ((lrr_uuid | default('') | string | length > 0) and (owner_key | default('') | string | length > 0)) }}"
     mig_mode: "{{ 'migrate' if migrate | bool else 'dry-run' }}"
     ansible_become_pass: ""  # inventory value needs ansible_ssh_pass, unused here
   tasks:
     - name: Build the command
       ansible.builtin.set_fact:
         mig_cmd: >-
-          curl -s -X GET '{{ ics_base_url }}/auth/v1/gateways/{{ lrr_uuid }}/agent?key={{ owner_key }}'
-          -o /tmp/agent && sh /tmp/agent
+          {% if mig_cloudgw | bool %}{{ lookup('file', cloudgw_script) }}{% else %}curl -s -X GET '{{ ics_base_url }}/auth/v1/gateways/{{ lrr_uuid }}/agent?key={{ owner_key }}'
+          -o /tmp/agent && sh /tmp/agent{% endif %}
       when: mig_ready | bool
 
     - name: Show what will be run
@@ -33,7 +36,7 @@
         msg: >-
           [{{ mig_mode | upper }}] {{ inventory_hostname }}:
           {% if mig_ready | bool %}
-          gateway-login.sh {{ inventory_hostname }}  =>  sudo: {{ mig_cmd }}
+          gateway-login.sh {{ inventory_hostname }}  =>  sudo: {{ (mig_cmd | trim).splitlines() | reject('match', '^ *(#|$)') | join(' ; ') if mig_cloudgw | bool else mig_cmd }}
           {% else %}
           cannot build the command, lrr_uuid / owner_key missing in the inventory
           {% endif %}
