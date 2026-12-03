@@ -15,7 +15,7 @@
   become: false
   vars:
     migrate: false
-    migrate_timeout: 180
+    migrate_timeout: 240
     ics_base_url: https://ics.thingpark.com
     result_prefix: "{{ playbook_dir }}/temp/{{ (inventory_file | basename | splitext)[0] }}"
     cloudgw_script: "{{ playbook_dir }}/tasks/do-cloudcell.sh"

@@ -127,15 +127,19 @@ def run_as_root(home, eui, body, timeout, password="", errexit=True):
     # Some gateways also feed that first line to the root shell ("command not
     # found"), so it must be inert: reject passwords with shell metacharacters.
     # `set -e` is inside the payload (not `bash -e`) so that stray line is not fatal.
-    sudo = ["sudo", "-S", "-p", "P:"] if password else ["sudo", "-n"]
-    # Over a pty (ssh -tt) stdin EOF is not delivered, so bash must exit by itself.
-    payload = ("set -e\n" if errexit else "") + body + "\nexit\n"
+    # Key-based logins: `sh -s` (some gateways have no sudo and no bash) that re-execs under
+    # sudo when not root and under bash when available; the shell keeps reading the same stdin.
+    cmd = ["sudo", "-S", "-p", "P:", "bash", "-s"] if password else ["sh", "-s"]
+    prefix = "" if password else ('[ "$(id -u)" = 0 ] || exec sudo -n bash -s\n'
+                                  "command -v bash >/dev/null 2>&1 && exec bash -s\n")
+    # Over a pty (ssh -tt) stdin EOF is not delivered, so the shell must exit by itself.
+    payload = prefix + ("set -e\n" if errexit else "") + body + "\nexit\n"
     if password:
         if not re.fullmatch(r"[A-Za-z0-9._@%+=:,/-]+", password):
             return 1, "", "gateway password has shell metacharacters, refusing to send it to sudo"
         payload = password + "\n" + payload
     try:
-        p = subprocess.run([GATEWAY_LOGIN, eui] + sudo + ["bash", "-s"],
+        p = subprocess.run([GATEWAY_LOGIN, eui] + cmd,
                            env=dict(os.environ, HOME=home, USER=f"gwl-{os.getpid()}"), input=payload,
                            capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
