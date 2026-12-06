@@ -1,0 +1,81 @@
+---
+# Run tasks/tektelic-bsp-upgrade.sh as root on the Tektelic gateways (EUI prefix 647FDA) of the
+# inventory; the other hosts are not touched.
+#
+#   ansible-playbook -i hosts/<inventory>.ini tektelic-bsp.yaml [--limit <EUI>] [-e bsp_timeout=900]       # dry run: prints the script
+#   ansible-playbook -i hosts/<inventory>.ini tektelic-bsp.yaml -e upgrade=true        # really run it
+#
+# Results: temp/<inventory>-tektelic-bsp.{json,csv}
+- name: Tektelic BSP upgrade
+  hosts: "gateways:&~(?i)^647FDA"
+  gather_facts: false
+  become: false
+  vars:
+    upgrade: false
+    bsp_timeout: 600
+    bsp_script: "{{ playbook_dir }}/tasks/tektelic-bsp-upgrade.sh"
+    result_prefix: "{{ playbook_dir }}/temp/{{ (inventory_file | basename | splitext)[0] }}"
+    ansible_become_pass: ""  # inventory value needs ansible_ssh_pass, unused here
+  tasks:
+    - name: Show the script content
+      ansible.builtin.debug:
+        msg: "[{{ 'UPGRADE' if upgrade | bool else 'DRY-RUN' }}] {{ inventory_hostname }}: gateway-login.sh {{ inventory_hostname }}  =>  sudo, max {{ bsp_timeout }}s:\n{{ lookup('file', bsp_script) }}"
+
+    - name: Run the BSP upgrade script on the gateway
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ playbook_dir }}/files/gateway-run.py"
+          - "{{ inventory_hostname }}"
+          - --timeout
+          - "{{ bsp_timeout }}"
+      environment:
+        MIGRATION_CMD: "{{ lookup('file', bsp_script) }}"
+      delegate_to: localhost
+      register: run
+      changed_when: false
+      failed_when: run.rc != 0
+      when: upgrade | bool
+
+    - name: Build result record
+      vars:
+        res: "{{ run.stdout | from_json if run.stdout is defined else {} }}"
+      ansible.builtin.set_fact:
+        bsp_result:
+          eui: "{{ inventory_hostname }}"
+          rc: "{{ res.rc | default('') }}"
+          status: "{{ res.status if upgrade | bool else 'NotRun' }}"
+          detail: "{{ res.detail | default('') if upgrade | bool else 'dry run' }}"
+          output: "{{ res.output | default('') }}"
+
+    - name: Show result
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: {{ bsp_result.status }}
+          {{ bsp_result.detail }}
+          {{ bsp_result.output }}
+      when: upgrade | bool
+
+    - name: Save results to temp/<inventory>-tektelic-bsp.json
+      vars:
+        results: "{{ ansible_play_hosts | map('extract', hostvars, 'bsp_result') | list }}"
+      ansible.builtin.copy:
+        dest: "{{ result_prefix }}-tektelic-bsp.json"
+        content: "{{ results | to_nice_json }}\n"
+        mode: "0600"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Save results to temp/<inventory>-tektelic-bsp.csv
+      vars:
+        results: "{{ ansible_play_hosts | map('extract', hostvars, 'bsp_result') | list }}"
+      ansible.builtin.copy:
+        dest: "{{ result_prefix }}-tektelic-bsp.csv"
+        content: |
+          eui,rc,status,detail
+          {% for r in results %}
+          {{ r.eui }},{{ r.rc }},{{ r.status }},"{{ r.detail | replace('"', '""') }}"
+          {% endfor %}
+        mode: "0600"
+      delegate_to: localhost
+      run_once: true
