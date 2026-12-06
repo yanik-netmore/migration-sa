@@ -139,8 +139,8 @@ sv restart rat
 # Execution time samples
 - 7 Connected cloudcell
   - 1m32.655s for gateways.yaml --tags ram,rat,gather
-- 2 Connect cloudcell:
-  - zzzzzzzzz for migration.yaml -e migrate=true --limit B0FD0B7004090000,B0FD0B7004090000
+- 4 Connected cloudcell:
+  - 1m19.438s for migration.yaml -e migrate=true --limit B0FD0B7004750000,B0FD0B7004060000,B0FD0B7007070000,B0FD0B70035E0000
 
 # Migration
 
