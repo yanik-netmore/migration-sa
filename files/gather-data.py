@@ -27,7 +27,7 @@ INTERFACES = ("eth0", "wwan0", "ppp0")
 
 # First 6 hex digits of the EUI -> vendor.
 VENDORS = {
-    "1C497B": "browan", "A8C246": "browan",
+    "1C497B": "browan-pico", "001616": "browan-pico", "A8C246": "browan-odu",
     "005F86": "cisco",
     "B0FD0B": "cloudcell",
     "70B3D5": "everynet",
@@ -127,13 +127,20 @@ def run_as_root(home, eui, body, timeout, password="", errexit=True):
     # Some gateways also feed that first line to the root shell ("command not
     # found"), so it must be inert: reject passwords with shell metacharacters.
     # `set -e` is inside the payload (not `bash -e`) so that stray line is not fatal.
-    # Key-based logins: `sh -s` (some gateways have no sudo and no bash) that re-execs under
-    # sudo when not root and under bash when available; the shell keeps reading the same stdin.
+    # Key-based logins: `sh -s` (some gateways have no sudo and no bash). The script is first
+    # written to a temp file with a heredoc, then run with sudo when not root and with bash when
+    # available. Re-exec'ing a shell on the pty would flush the pending input and lose lines.
     cmd = ["sudo", "-S", "-p", "P:", "bash", "-s"] if password else ["sh", "-s"]
-    prefix = "" if password else ('[ "$(id -u)" = 0 ] || exec sudo -n bash -s\n'
-                                  "command -v bash >/dev/null 2>&1 && exec bash -s\n")
     # Over a pty (ssh -tt) stdin EOF is not delivered, so the shell must exit by itself.
-    payload = prefix + ("set -e\n" if errexit else "") + body + "\nexit\n"
+    if password:
+        payload = ("set -e\n" if errexit else "") + body + "\nexit\n"
+    else:
+        eof = "GW_EOF_8f3a1c"
+        payload = (f"f=/tmp/.gw-run-$$\ncat > $f <<'{eof}'\n" + ("set -e\n" if errexit else "")
+                   + body.rstrip("\n") + f"\n{eof}\n"
+                   'if [ "$(id -u)" = 0 ]; then S=; else S="sudo -n"; fi\n'
+                   "B=$(command -v bash || echo sh)\n"
+                   "$S $B $f\nrc=$?\nrm -f $f\nexit $rc\n")
     if password:
         if not re.fullmatch(r"[A-Za-z0-9._@%+=:,/-]+", password):
             return 1, "", "gateway password has shell metacharacters, refusing to send it to sudo"
