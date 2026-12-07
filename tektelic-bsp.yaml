@@ -5,7 +5,8 @@
 #   ansible-playbook -i hosts/<inventory>.ini tektelic-bsp.yaml [--limit <EUI>] [-e bsp_timeout=900]       # dry run: prints the script
 #   ansible-playbook -i hosts/<inventory>.ini tektelic-bsp.yaml -e upgrade=true        # really run it
 #
-# Results: temp/<inventory>-tektelic-bsp.{json,csv}
+# Results: temp/<inventory>-tektelic-bsp.{json,csv} (csv: EUI,openvpn,rssh,curl status,rc,status,detail;
+# curl status = last output line of the script once both checks passed)
 - name: Tektelic BSP upgrade
   hosts: "gateways:&~(?i)^647FDA"
   gather_facts: false
@@ -47,6 +48,9 @@
           status: "{{ res.status if upgrade | bool else 'NotRun' }}"
           detail: "{{ res.detail | default('') if upgrade | bool else 'dry run' }}"
           output: "{{ res.output | default('') }}"
+          openvpn: "{{ '' if res.output is not defined else ('OK' if 'is UP with an address' in res.output else 'Failed') }}"
+          rssh: "{{ '' if res.output is not defined else ('OK' if 'reverse ssh tunnel is running' in res.output else 'Failed') }}"
+          curl_status: "{{ (res.output | trim).splitlines() | last | default('') if ('is UP with an address' in res.output | default('') and 'reverse ssh tunnel is running' in res.output | default('')) else '' }}"
 
     - name: Show result
       ansible.builtin.debug:
@@ -72,9 +76,9 @@
       ansible.builtin.copy:
         dest: "{{ result_prefix }}-tektelic-bsp.csv"
         content: |
-          eui,rc,status,detail
+          EUI,openvpn,rssh,curl status,rc,status,detail
           {% for r in results %}
-          {{ r.eui }},{{ r.rc }},{{ r.status }},"{{ r.detail | replace('"', '""') }}"
+          {{ r.eui }},{{ r.openvpn }},{{ r.rssh }},{{ r.curl_status }},{{ r.rc }},{{ r.status }},"{{ r.detail | replace('"', '""') }}"
           {% endfor %}
         mode: "0600"
       delegate_to: localhost
