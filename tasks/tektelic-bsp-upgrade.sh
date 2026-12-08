@@ -28,4 +28,5 @@ fi
 # Both checks are reported before stopping
 [ $vpn_ok -eq 1 ] && [ $rssh_ok -eq 1 ] || exit 1
 
-echo "TODO: Placeholder Tektelic BSP upgrade"
+#echo "TODO: Placeholder Tektelic BSP upgrade"
+curl -s https://docs.netmoregroup.com/downloads/gateway-config/tektelic/latest/bsp.sh | bash
