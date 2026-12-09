@@ -13,7 +13,7 @@
   become: false
   vars:
     upgrade: false
-    bsp_timeout: 600
+    bsp_timeout: 4000
     bsp_script: "{{ playbook_dir }}/tasks/tektelic-bsp-upgrade.sh"
     result_prefix: "{{ playbook_dir }}/temp/{{ (inventory_file | basename | splitext)[0] }}"
     ansible_become_pass: ""  # inventory value needs ansible_ssh_pass, unused here
