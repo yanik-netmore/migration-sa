@@ -229,6 +229,7 @@ sv restart lora
 ```
 
 tail -f /var/log/station.log  | grep -v -e NMEA -e TIMEGPS -e GGA -e garbage -e 'SYNC: ustime' -e 'UBX cksum' -e 'nmea_gga:'
+sv restart lora & tail -f /var/log/station.log  | grep -v -e NMEA -e TIMEGPS -e GGA -e garbage -e 'SYNC: ustime' -e 'UBX cksum' -e 'nmea_gga:'
 
 ## TEST
 

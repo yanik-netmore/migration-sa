@@ -14,6 +14,11 @@
   vars:
     upgrade: false
     bsp_timeout: 4000
+    bsp_poll_interval: 300  # seconds between progress checks
+    bsp_wait_max: 9000      # seconds to wait for the upgrade (reboots included)
+    bsp_poll_cmd: |
+      echo "PROGRESS: $(tektelic-dist-upgrade -p 2>&1 | tail -n 1)"
+      echo "STATUS: $(tektelic-dist-upgrade -s 2>&1 | tail -n 1)"
     bsp_script: "{{ playbook_dir }}/tasks/tektelic-bsp-upgrade.sh"
     result_prefix: "{{ playbook_dir }}/temp/{{ (inventory_file | basename | splitext)[0] }}"
     ansible_become_pass: ""  # inventory value needs ansible_ssh_pass, unused here
@@ -38,15 +43,42 @@
       failed_when: run.rc != 0
       when: upgrade | bool
 
+    # The upgrade runs on the gateway after bsp.sh returns and reboots it several times: a failed
+    # poll (gateway offline) is not an error, keep polling until status is ok or bsp_wait_max.
+    # The progress of each poll is printed in the "RETRYING ... Result was" lines.
+    - name: Wait for the upgrade to complete (progress every {{ bsp_poll_interval }}s)
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ playbook_dir }}/files/gateway-run.py"
+          - "{{ inventory_hostname }}"
+          - --timeout
+          - "120"
+      environment:
+        MIGRATION_CMD: "{{ bsp_poll_cmd }}"
+      delegate_to: localhost
+      register: wait
+      changed_when: false
+      failed_when: false
+      retries: "{{ (bsp_wait_max | int / bsp_poll_interval | int) | round(0, 'ceil') | int }}"
+      delay: "{{ bsp_poll_interval }}"
+      until: "'STATUS: ok' in (wait.stdout | from_json).output"
+      when:
+        - upgrade | bool
+        - run.stdout is defined
+        - (run.stdout | from_json).rc == 0
+        - (run.stdout | from_json).output is not search('ERROR:|cancelled|resolve manually')
+
     - name: Build result record
       vars:
         res: "{{ run.stdout | from_json if run.stdout is defined else {} }}"
+        wait_out: "{{ (wait.stdout | from_json).output | default('') if wait.stdout is defined else '' }}"
       ansible.builtin.set_fact:
         bsp_result:
           eui: "{{ inventory_hostname }}"
           rc: "{{ res.rc | default('') }}"
-          status: "{{ res.status if upgrade | bool else 'NotRun' }}"
-          detail: "{{ res.detail | default('') if upgrade | bool else 'dry run' }}"
+          status: "{{ ('OK' if 'STATUS: ok' in wait_out else 'Timeout') if wait_out != '' else (res.status if upgrade | bool else 'NotRun') }}"
+          detail: "{{ ('upgrade ' ~ (wait_out | trim | replace('\n', ', '))) if wait_out != '' else (res.detail | default('') if upgrade | bool else 'dry run') }}"
           output: "{{ res.output | default('') }}"
           openvpn: "{{ '' if res.output is not defined else ('OK' if 'is UP with an address' in res.output else 'Failed') }}"
           rssh: "{{ '' if res.output is not defined else ('OK' if 'reverse ssh tunnel is running' in res.output else 'Failed') }}"

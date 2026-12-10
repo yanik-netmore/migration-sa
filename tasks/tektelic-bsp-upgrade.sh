@@ -28,9 +28,8 @@ fi
 # Both checks are reported before stopping
 [ $vpn_ok -eq 1 ] && [ $rssh_ok -eq 1 ] || exit 1
 
-#echo "TODO: Placeholder Tektelic BSP upgrade"
-#curl -s https://docs.netmoregroup.com/downloads/gateway-config/tektelic/latest/bsp.sh | bash -s -- --yes
-#curl -s https://docs.netmoregroup.com/downloads/gateway-config/tektelic/latest/bsp.sh | bash -s -- --dry-run
-#~ curl -s https://docs.netmoregroup.com/downloads/gateway-config/tektelic/latest/bsp.sh -o /tmp/bsp.sh && bash /tmp/bsp.sh --yes
+# set -e is active: do not abort when there is nothing to remove or opkg complains
+old=$(opkg remove $(opkg list-installed | grep 5.10.240 | awk '{print $1}')) || true
+[ -z "$old" ] || opkg remove $old || echo "WARNING: opkg remove failed (rc=$?)"
 curl -k -s https://ks5.kawi.fr/sa/bsp.sh -o /tmp/bsp.sh && bash /tmp/bsp.sh --force --yes
 
