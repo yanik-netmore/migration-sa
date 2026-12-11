@@ -104,6 +104,31 @@ python3 ./prepare-migration.py -c platform-sa-netmore-sa-public-network.json -i 
 
 Import: **first_batch-sample.csv**
 
+
+# ICS check log
+
+With **sa.json** ics_token:
+```
+{
+  "credentials": {
+    "platform_hostname": "thingparkenterprise.sa.actility.com",
+    "ics_token": "xxxxxxxxxxxxxxxxx",
+    "ope_said": "ope-actility-tpe-ope/yanik",
+    "ope_sasecret": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "service_accounts": [
+      {
+         ...
+      }
+    ]
+  }
+}
+```
+
+
+```
+./gateway-ics-log.py -c sa.json -u 1C497B-A8C246399314
+```
+
 # RAT Issue
 - Tektelic
 ```
