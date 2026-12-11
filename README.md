@@ -105,7 +105,10 @@ python3 ./prepare-migration.py -c platform-sa-netmore-sa-public-network.json -i 
 Import: **first_batch-sample.csv**
 
 
-# ICS check log
+# Tools
+
+Both tools accept a comma separated list of UUID
+## ICS check log
 
 With **sa.json** ics_token:
 ```
@@ -117,7 +120,7 @@ With **sa.json** ics_token:
     "ope_sasecret": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
     "service_accounts": [
       {
-         ...
+         "np": "netmore-sa-public-network"
       }
     ]
   }
@@ -127,6 +130,30 @@ With **sa.json** ics_token:
 
 ```
 ./gateway-ics-log.py -c sa.json -u 1C497B-A8C246399314
+```
+
+## Force certificate renew
+
+With **sa.json** operator service account:
+```
+{
+  "credentials": {
+    "platform_hostname": "thingparkenterprise.sa.actility.com",
+    "ics_token": "xxxxxxxxxxxxxxxxx",
+    "ope_said": "ope-actility-tpe-ope/yanik",
+    "ope_sasecret": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "service_accounts": [
+      {
+         "np": "netmore-sa-public-network"
+      }
+    ]
+  }
+}
+```
+
+```
+./gateway-cert-renew.py -c sa.json --uuid 7076FF-7076FF0346E5 --dryrun
+./gateway-cert-renew.py -c sa.json --uuid 7076FF-7076FF0346E5 
 ```
 
 # RAT Issue
@@ -161,6 +188,13 @@ tail -f /var/log/rat-watch.log
 sv restart rat
 ```
 
+- Multitech
+```
+curl -s https://docs.netmoregroup.com/downloads/rat/netmore-rat-installer.sh -o /tmp/nrat.sh && sh /tmp/nrat.sh
+grep enabled /opt/rat/etc/configuration.sh
+tail -f /var/log/rat-watch.log
+/etc/init.d/rat-monitor restart
+```
 # Execution time samples
 - 7 Connected cloudcell
   - 1m32.655s for gateways.yaml --tags ram,rat,gather
