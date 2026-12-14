@@ -8,6 +8,9 @@ Brazil team delivers: GTWs_20261211.xlsx
 
 # Preparation 
 
+- Copy **.env.sample** to **.env** and fill with your details.
+- Edit **gateways.yaml** to edit the path of gateway-login to match you installation
+
 - Convert the XLS to ICS commissioning file:
 
 ```
