@@ -9,13 +9,15 @@
 # rat skips an EUI that the ram check (same run) did not find; gather skips an
 # EUI whose ram check or rat test (same run) did not succeed. Skipped EUIs are
 # recorded as "Skipped". Without the earlier tags in the same run, nothing is skipped.
-# RAM_TOKEN is read from the environment or .env.
+# RAM_TOKEN is read from the environment or .env; GWL (path of gateway-login.sh) from .env.
 - name: Gateway checks
   hosts: gateways
   gather_facts: false
   become: false
   vars:
-    gateway_login: /home/ycawidro/dev/gateway-login/app/gateway-login.sh
+    # path of gateway-login.sh, from GWL in .env
+    gateway_login: >-
+      {{ lookup('ansible.builtin.ini', 'GWL type=properties file=' ~ playbook_dir ~ '/.env') | replace('"', '') | replace("'", '') }}
     timeout_s: 60
     result_prefix: "{{ playbook_dir }}/temp/{{ (inventory_file | basename | splitext)[0] }}"
     # false only when the ram check ran in this play and did not find the EUI
