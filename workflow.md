@@ -28,8 +28,6 @@ wrote 2026-12-12-GTWs_20261211.ics.xlsx
 updated sa.json
 ```
 
-**NOTE:** some of the steps (basically scp) can fail if you cannot access the webserver where the status page is hosted
-
 - In ICS, pre-commission all the **none Basics Station** gateways (i.e. no Cloudcell no Piconext):
 ```
 grep -v '0016CO-' GTWs_20261211.ics.csv
