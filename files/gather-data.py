@@ -19,10 +19,28 @@ import subprocess
 import sys
 import tempfile
 
-GATEWAY_LOGIN = os.environ.get("GATEWAY_LOGIN", "/home/ycawidro/dev/gateway-login/app/gateway-login.sh")
+ENV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, ".env")
+
+
+def read_env(name):
+    """Value of `name` from the environment, else from the .env file."""
+    value = os.environ.get(name)
+    if value:
+        return value
+    try:
+        with open(ENV_FILE, encoding="utf-8") as fh:
+            for line in fh:
+                key, sep, val = line.strip().partition("=")
+                if sep and key.strip() == name and val.strip().strip("\"'"):
+                    return val.strip().strip("\"'")
+    except OSError:
+        pass
+    return None
+
+
+GATEWAY_LOGIN = read_env("GWL") or "/home/ycawidro/dev/gateway-login/app/gateway-login.sh"
 GET_INFO = os.environ.get("GET_INFO") or os.path.join(os.path.dirname(GATEWAY_LOGIN), "get-info.py")
 TASKS_DIR = os.environ.get("TASKS_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "tasks")
-ENV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, ".env")
 INTERFACES = ("eth0", "wwan0", "ppp0")
 
 # First 6 hex digits of the EUI -> vendor.
@@ -53,18 +71,7 @@ def profile_for(vendor):
 
 
 def read_token():
-    token = os.environ.get("RAM_TOKEN")
-    if token:
-        return token
-    try:
-        with open(ENV_FILE, encoding="utf-8") as fh:
-            for line in fh:
-                key, sep, value = line.strip().partition("=")
-                if sep and key.strip() == "RAM_TOKEN" and value.strip().strip("\"'"):
-                    return value.strip().strip("\"'")
-    except OSError:
-        pass
-    return None
+    return read_env("RAM_TOKEN")
 
 
 def parse_ip_addr(text):
